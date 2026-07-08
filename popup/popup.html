@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="popup.css" />
+  <title>ROLIMAD</title>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar" id="topbar">
+      <div class="logo">
+        <span class="gem"></span>
+        <span class="brand">ROLI<span class="brand-accent">MAD</span></span>
+      </div>
+      <span class="status-dot" id="statusDot" title="Status"></span>
+    </header>
+
+    <!-- MAIN VIEW -->
+    <main class="view content" id="mainView">
+      <div class="card card-clickable" id="autoAdCard">
+        <div class="card-info">
+          <div class="card-title">Auto Ad <span class="chevron">&rsaquo;</span></div>
+          <div class="card-sub">Post trade ads automatically</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="autoAd" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="card card-clickable" id="snipingCard">
+        <div class="card-info">
+          <div class="card-title">Sniping <span class="chevron">&rsaquo;</span></div>
+          <div class="card-sub">Watch for underpriced limiteds</div>
+        </div>
+        <button class="gear-btn" id="snipingGear" type="button" aria-label="Configure sniping" title="Configure">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+        <label class="switch">
+          <input type="checkbox" id="sniping" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </main>
+
+    <!-- AUTO ADVERTISE CONFIG VIEW -->
+    <section class="view config-view hidden" id="autoAdView">
+      <div class="config-top">
+        <button class="back-btn" id="autoAdBack" type="button" aria-label="Back">&lsaquo;</button>
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <line x1="10.5" y1="10.5" x2="14" y2="14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <input type="text" class="search-input" id="autoAdSearch" placeholder="Search your inventory..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="config-body trade" id="autoAdBody">
+        <div class="trade-section">
+          <div class="trade-head">Offer</div>
+          <div class="slot-row" id="offerSlots"></div>
+          <div class="trade-meta">
+            <div class="robux-field">
+              <span class="rbx-prefix">R$</span>
+              <input type="number" class="amount-input" id="offerRobux" min="0" placeholder="0" />
+            </div>
+            <div class="totals">
+              <span class="t-value">Value <b id="offerValue">0</b></span>
+              <span class="t-rap">RAP <b id="offerRap">0</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="trade-section">
+          <div class="trade-head">Request</div>
+          <div class="slot-row" id="requestSlots"></div>
+          <div class="trade-meta">
+            <div class="totals">
+              <span class="t-value">Value <b id="requestValue">0</b></span>
+              <span class="t-rap">RAP <b id="requestRap">0</b></span>
+            </div>
+          </div>
+        </div>
+
+        <button class="submit-btn" id="submitAd" type="button">Submit Ad</button>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Notifications</div>
+            <div class="row-sub">Notify when an ad is posted</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="adNotify" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="segmented full" id="addTarget">
+          <button class="seg-btn active" type="button" data-value="offer">Add to Offer</button>
+          <button class="seg-btn" type="button" data-value="request">Add to Request</button>
+        </div>
+
+        <div class="tag-row hidden" id="requestTags">
+          <button class="tag" type="button" data-tag="any">Any</button>
+          <button class="tag" type="button" data-tag="demand">Demand</button>
+          <button class="tag" type="button" data-tag="rares">Rares</button>
+          <button class="tag" type="button" data-tag="rap">RAP</button>
+          <button class="tag" type="button" data-tag="wishlist">Wishlist</button>
+          <button class="tag" type="button" data-tag="robux">Robux</button>
+          <button class="tag" type="button" data-tag="upgrade">Upgrade</button>
+          <button class="tag" type="button" data-tag="downgrade">Downgrade</button>
+          <button class="tag" type="button" data-tag="adds">Adds</button>
+          <button class="tag" type="button" data-tag="projecteds">Projecteds</button>
+        </div>
+
+        <div class="inv-grid" id="invGrid"></div>
+      </div>
+    </section>
+
+    <!-- SNIPING CONFIG VIEW -->
+    <section class="view config-view hidden" id="snipingView">
+      <div class="config-top">
+        <button class="back-btn" id="snipingBack" type="button" aria-label="Back">&lsaquo;</button>
+        <span class="config-title">Sniping</span>
+      </div>
+      <div class="config-body">
+        <div class="config-row">
+          <div>
+            <div class="row-label">Projected</div>
+            <div class="row-sub">Include projected items</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="snipeProjected" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Deal threshold</div>
+            <div class="row-sub">Min. price drop to snipe</div>
+          </div>
+          <div class="row-control">
+            <select class="select" id="snipeThreshold">
+              <option value="50">50%</option>
+              <option value="45">45%</option>
+              <option value="40">40%</option>
+              <option value="35">35%</option>
+              <option value="30">30%</option>
+              <option value="25">25%</option>
+              <option value="20">20%</option>
+              <option value="15">15%</option>
+              <option value="10">10%</option>
+              <option value="custom">Custom&hellip;</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="config-row hidden" id="snipeCustomRow">
+          <div>
+            <div class="row-label">Custom %</div>
+            <div class="row-sub">Your own drop threshold</div>
+          </div>
+          <div class="row-control">
+            <input type="number" class="num-input" id="snipeThresholdCustom" min="1" max="99" placeholder="33" />
+            <span class="pct-suffix">%</span>
+          </div>
+        </div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Deal Calculation</div>
+            <div class="row-sub">Compare against</div>
+          </div>
+          <div class="segmented" id="snipeBasis">
+            <button class="seg-btn active" type="button" data-value="value">Value</button>
+            <button class="seg-btn" type="button" data-value="rap">RAP</button>
+          </div>
+        </div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Notifications</div>
+            <div class="row-sub">Notify me on deals</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="notifyToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="group-label">Auto Buy <span class="soon">&mdash; not active yet</span></div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Auto Buy</div>
+            <div class="row-sub">Purchase deals automatically</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="snipeAutoBuy" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Budget</div>
+            <div class="row-sub">Max total spend</div>
+          </div>
+          <div class="row-control">
+            <span class="rbx-prefix">R$</span>
+            <input type="number" class="amount-input" id="autoBuyBudget" min="0" placeholder="5000" />
+          </div>
+        </div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Min Robux</div>
+            <div class="row-sub">Lowest item price to buy</div>
+          </div>
+          <div class="row-control">
+            <span class="rbx-prefix">R$</span>
+            <input type="number" class="amount-input" id="autoBuyMin" min="0" placeholder="0" />
+          </div>
+        </div>
+
+        <div class="config-row">
+          <div>
+            <div class="row-label">Max Robux</div>
+            <div class="row-sub">Highest item price to buy</div>
+          </div>
+          <div class="row-control">
+            <span class="rbx-prefix">R$</span>
+            <input type="number" class="amount-input" id="autoBuyMax" min="0" placeholder="10000" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footerbar">
+      <span class="footer-text" id="footerText">Idle</span>
+      <span class="footer-version">v1.0.0</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
