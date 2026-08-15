@@ -8,6 +8,8 @@ const AD_ALARM = "rolimad-autoad";
 const AD_PERIOD_MIN = 15; // Rolimons trade ad cooldown
 const SNIPE_ALARM = "rolimad-snipe";
 const SNIPE_PERIOD_MIN = 1; // chrome.alarms minimum
+const TRADE_ALARM = "rolimad-tradecheck";
+const TRADE_PERIOD_MIN = 1;
 // Sniping dedup cursor (lastDealTs) + baseline flag (snipeBaselined) live in
 // chrome.storage.local so they survive service-worker restarts.
 
@@ -17,6 +19,7 @@ chrome.runtime.onStartup.addListener(onBrowserStart);
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AD_ALARM) runAutoAd().catch(logAsyncError);
   else if (alarm.name === SNIPE_ALARM) runSnipeScan().catch(logAsyncError);
+  else if (alarm.name === TRADE_ALARM) runTradeScan().catch(logAsyncError);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -40,6 +43,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "TOGGLE" && (msg.key === "notifications" || msg.key === "adNotifications") && msg.value) {
       notify("ROLIMAD", "Notifications enabled");
     }
+    if (msg.type === "TOGGLE" && msg.key === "tradeNotifications") {
+      setAlarm(TRADE_ALARM, msg.value, TRADE_PERIOD_MIN);
+      if (msg.value) {
+        notify("ROLIMAD", "Trade notifications enabled");
+        // Re-baseline on enable so existing inbound trades aren't notified, then scan.
+        chrome.storage.local.set({ tradeBaselined: false, seenTradeIds: [] })
+          .then(() => runTradeScan(true))
+          .catch(logAsyncError);
+      }
+    }
     sendResponse({ ok: true });
     return; // synchronous
   }
@@ -56,6 +69,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg && msg.type === "POST_AD") {
     postCurrentAd().then(sendResponse).catch((err) => sendResponse({ ok: false, message: errMsg(err) }));
+    return true;
+  }
+
+  if (msg && msg.type === "CLEAR_EXPIRED") {
+    clearExpiredTrades().then(sendResponse).catch((err) => sendResponse({ ok: false, message: errMsg(err) }));
     return true;
   }
 
@@ -78,9 +96,14 @@ function setAlarm(name, on, periodMin) {
 }
 
 async function syncAlarms() {
-  const { autoAd, sniping } = await chrome.storage.local.get({ autoAd: false, sniping: false });
+  const { autoAd, sniping, tradeNotifications } = await chrome.storage.local.get({
+    autoAd: false,
+    sniping: false,
+    tradeNotifications: false,
+  });
   setAlarm(AD_ALARM, autoAd, AD_PERIOD_MIN);
   setAlarm(SNIPE_ALARM, sniping, SNIPE_PERIOD_MIN);
+  setAlarm(TRADE_ALARM, tradeNotifications, TRADE_PERIOD_MIN);
 }
 
 // On browser launch: re-arm alarms AND post immediately if Auto Advertise is on,
@@ -115,6 +138,7 @@ function notify(title, message, click) {
   let prefix = "rolimad";
   if (click && click.type === "item") prefix = `rolimad-item-${click.id}`;
   else if (click && click.type === "ads") prefix = "rolimad-ads";
+  else if (click && click.type === "trades") prefix = "rolimad-trades";
   const id = `${prefix}-${Date.now()}-${notifyCounter++}`;
   const base = { type: "basic", title, message, priority: 2 };
   chrome.notifications.create(id, {
@@ -136,13 +160,16 @@ function notify(title, message, click) {
   });
 }
 
-// Click a notification: deal -> Roblox item page; ad posted -> your Rolimons trade ads.
+// Click a notification: deal -> Roblox item page; ad posted -> your Rolimons trade ads;
+// incoming trade -> your Roblox trades page.
 chrome.notifications.onClicked.addListener((id) => {
   const item = /^rolimad-item-(\d+)-/.exec(id);
   if (item) {
     chrome.tabs.create({ url: `https://www.roblox.com/catalog/${item[1]}` });
   } else if (/^rolimad-ads-/.test(id)) {
     chrome.tabs.create({ url: "https://www.rolimons.com/trades" });
+  } else if (/^rolimad-trades-/.test(id)) {
+    chrome.tabs.create({ url: "https://www.roblox.com/trades" });
   }
   chrome.notifications.clear(id);
 });
@@ -330,6 +357,196 @@ async function runSnipeScan(force) {
       `${deal.price.toLocaleString()} R$ — ${deal.pct}% below ${deal.basis.toUpperCase()}`,
       { type: "item", id: deal.id }
     );
+  }
+}
+
+// ---- Incoming trade notifications (Notifications 2) ----
+
+// Guards against a stalled fetch overlapping the next alarm scan, which would
+// double-notify the same trades. Worker restart resets it along with the fetch.
+let tradeScanActive = false;
+
+async function runTradeScan(force) {
+  if (tradeScanActive) return;
+  tradeScanActive = true;
+  try {
+    const cfg = await chrome.storage.local.get({
+      tradeNotifications: false,
+      seenTradeIds: [],
+      tradeBaselined: false,
+      lastTradeTs: null,
+    });
+    if (!force && !cfg.tradeNotifications) return;
+
+    // Migration from the old timestamp-based build: its baseline flag predates
+    // seenTradeIds, so re-baseline instead of notifying the whole backlog.
+    if (cfg.lastTradeTs !== null) {
+      cfg.tradeBaselined = false;
+      chrome.storage.local.remove("lastTradeTs").catch(logAsyncError);
+    }
+
+    let trades;
+    try {
+      const res = await fetch("https://trades.roblox.com/v1/trades/inbound?limit=100&sortOrder=Desc", {
+        credentials: "include",
+      });
+      if (!res.ok) {
+        console.warn(`[ROLIMAD] trade scan: inbound fetch ${res.status}${res.status === 401 ? " (not logged in to Roblox)" : ""}`);
+        return;
+      }
+      const data = await res.json();
+      trades = Array.isArray(data.data) ? data.data : [];
+    } catch (err) {
+      console.warn("[ROLIMAD] trade scan: fetch failed —", errMsg(err), "(missing trades.roblox.com permission? reload the extension)");
+      return;
+    }
+
+    // Dedup by trade id — immune to timestamp format/ordering surprises.
+    const seen = new Set(cfg.seenTradeIds);
+    const fresh = trades.filter((t) => !seen.has(t.id));
+
+    console.log(`[ROLIMAD] trade scan: ${trades.length} inbound, ${fresh.length} new, baselined=${cfg.tradeBaselined}`);
+
+    // Union old + current ids (capped) so a trade dropping off page 1 and
+    // reappearing later can't re-notify.
+    const merged = [...new Set([...cfg.seenTradeIds, ...trades.map((t) => t.id)])].slice(-500);
+    await chrome.storage.local.set({ seenTradeIds: merged, tradeBaselined: true });
+
+    // First scan after enabling just records the backlog — don't notify it.
+    if (!cfg.tradeBaselined) return;
+
+    const shown = fresh.slice(0, 3);
+    for (const t of shown) {
+      const partner = (t.user && (t.user.displayName || t.user.name)) || "Someone";
+      notify("New trade received", `${partner} sent you a trade.`, { type: "trades" });
+    }
+    if (fresh.length > shown.length) {
+      notify("New trades received", `+${fresh.length - shown.length} more inbound trades.`, { type: "trades" });
+    }
+  } finally {
+    tradeScanActive = false;
+  }
+}
+
+// ---- Clear Expired Trades: decline inbound trades whose sender no longer owns the items ----
+
+let robloxCsrf = "";
+
+// Roblox POSTs need an X-CSRF-TOKEN; a 403 returns the fresh token in the header.
+async function robloxPost(url) {
+  const doPost = () => fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: robloxCsrf ? { "X-CSRF-TOKEN": robloxCsrf } : {},
+  });
+  let res = await doPost();
+  if (res.status === 403) {
+    const token = res.headers.get("x-csrf-token");
+    if (token) {
+      robloxCsrf = token;
+      res = await doPost();
+    }
+  }
+  return res;
+}
+
+async function getAllInboundTrades() {
+  let all = [];
+  let cursor = "";
+  do {
+    const url =
+      `https://trades.roblox.com/v1/trades/inbound?limit=100&sortOrder=Desc` +
+      `${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const res = await fetch(url, { credentials: "include" });
+    if (!res.ok) throw new Error(`Inbound trades fetch failed (${res.status}).`);
+    const page = await res.json();
+    all = all.concat(page.data || []);
+    cursor = page.nextPageCursor || "";
+  } while (cursor && all.length < 200);
+  return all;
+}
+
+// null = inventory private/unavailable — caller must NOT decline blind.
+async function getOwnedUserAssetIds(userId) {
+  const owned = new Set();
+  let cursor = "";
+  do {
+    const url =
+      `https://inventory.roblox.com/v1/users/${userId}/assets/collectibles` +
+      `?limit=100&sortOrder=Asc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    let res;
+    try {
+      res = await fetch(url, { credentials: "include" });
+    } catch (err) {
+      return null;
+    }
+    if (!res.ok) return null;
+    const page = await res.json();
+    for (const it of page.data || []) owned.add(it.userAssetId);
+    cursor = page.nextPageCursor || "";
+  } while (cursor);
+  return owned;
+}
+
+let clearExpiredActive = false;
+
+async function clearExpiredTrades() {
+  if (clearExpiredActive) return { ok: false, message: "Already running." };
+  clearExpiredActive = true;
+  try {
+    const me = await getAuthedUser();
+    if (!me) return { ok: false, message: "Not logged in to Roblox." };
+
+    const inbound = await getAllInboundTrades();
+    if (!inbound.length) return { ok: true, message: "No inbound trades." };
+
+    const invCache = {}; // partner id -> Set of owned userAssetIds, or null (private)
+    let declined = 0;
+    let skipped = 0;
+
+    for (const t of inbound) {
+      let detail;
+      try {
+        const res = await fetch(`https://trades.roblox.com/v1/trades/${t.id}`, { credentials: "include" });
+        if (!res.ok) { skipped++; continue; }
+        detail = await res.json();
+      } catch (err) {
+        skipped++;
+        continue;
+      }
+
+      const partnerOffer = (detail.offers || []).find((o) => o.user && o.user.id !== me.id);
+      if (!partnerOffer || !Array.isArray(partnerOffer.userAssets) || !partnerOffer.userAssets.length) continue;
+
+      const pid = partnerOffer.user.id;
+      if (!(pid in invCache)) invCache[pid] = await getOwnedUserAssetIds(pid);
+      const owned = invCache[pid];
+      if (!owned) { skipped++; continue; }
+
+      const missingItem = partnerOffer.userAssets.some((ua) => !owned.has(ua.id));
+      if (!missingItem) continue;
+
+      try {
+        const res = await robloxPost(`https://trades.roblox.com/v1/trades/${t.id}/decline`);
+        if (res.ok) {
+          declined++;
+          console.log(`[ROLIMAD] declined trade ${t.id} (${partnerOffer.user.name}: item no longer owned)`);
+        } else {
+          skipped++;
+          console.warn(`[ROLIMAD] decline failed for trade ${t.id}: HTTP ${res.status}`);
+        }
+      } catch (err) {
+        skipped++;
+      }
+    }
+
+    const parts = [`${inbound.length} checked`, `${declined} declined`];
+    if (skipped) parts.push(`${skipped} skipped`);
+    const message = parts.join(", ");
+    console.log("[ROLIMAD] clear expired:", message);
+    return { ok: true, message, checked: inbound.length, declined, skipped };
+  } finally {
+    clearExpiredActive = false;
   }
 }
 

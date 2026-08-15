@@ -42,6 +42,7 @@
         "https://api.rolimons.com/*",
         "https://users.roblox.com/*",
         "https://inventory.roblox.com/*",
+        "https://trades.roblox.com/*",
         "https://thumbnails.roblox.com/*"
     ],
 

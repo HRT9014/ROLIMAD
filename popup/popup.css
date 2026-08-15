@@ -159,6 +159,26 @@ body {
   color: var(--muted);
 }
 
+/* Full-card action button (Clear Expired Trades) */
+.card-btn {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-image 0.15s ease;
+}
+
+.card-btn:hover:not(:disabled) {
+  border-color: #4a5056;
+  background-image: linear-gradient(#41474d, #363b40);
+}
+
+.card-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* ---- Toggle switch ---- */
 .switch {
   position: relative;

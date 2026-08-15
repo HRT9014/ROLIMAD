@@ -23,6 +23,8 @@ const els = {
     snipeBasis: document.getElementById("snipeBasis"),
     notifyToggle: document.getElementById("notifyToggle"),
     adNotify: document.getElementById("adNotify"),
+    tradeNotify: document.getElementById("tradeNotify"),
+    clearExpired: document.getElementById("clearExpired"),
 };
 
 const DEFAULTS = {
@@ -30,6 +32,7 @@ const DEFAULTS = {
     sniping: false,
     notifications: true,
     adNotifications: true,
+    tradeNotifications: false,
     snipeProjected: false,
     snipeThreshold: "20",
     snipeThresholdCustom: "",
@@ -43,6 +46,7 @@ chrome.storage.local.get(DEFAULTS, (state) => {
     els.snipeProjected.checked = state.snipeProjected;
     els.notifyToggle.checked = state.notifications;
     els.adNotify.checked = state.adNotifications;
+    els.tradeNotify.checked = state.tradeNotifications;
     setThreshold(state.snipeThreshold, state.snipeThresholdCustom);
     setBasis(state.snipeBasis);
     updateStatus();
@@ -140,6 +144,23 @@ els.notifyToggle.addEventListener("change", () => {
 
 els.adNotify.addEventListener("change", () => {
     save("adNotifications", els.adNotify.checked);
+});
+
+els.tradeNotify.addEventListener("change", () => {
+    save("tradeNotifications", els.tradeNotify.checked);
+});
+
+els.clearExpired.addEventListener("click", () => {
+    els.clearExpired.disabled = true;
+    els.footerText.textContent = "Checking inbound trades…";
+    chrome.runtime.sendMessage({ type: "CLEAR_EXPIRED" }, (res) => {
+        els.clearExpired.disabled = false;
+        if (chrome.runtime.lastError || !res) {
+            els.footerText.textContent = "No response — reload the extension, then retry.";
+            return;
+        }
+        els.footerText.textContent = res.message || (res.ok ? "Done" : "Clear failed");
+    });
 });
 
 els.snipeThreshold.addEventListener("change", () => {
